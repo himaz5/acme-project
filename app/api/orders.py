@@ -1,12 +1,14 @@
 """Order lookup and lifecycle routes."""
 
+from datetime import date, datetime, time
+
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.api.pagination import PageParam, PageSizeParam, paginate
 from app.db import DbSession
 from app.models import Order
-from app.schemas import OrderOut, OrderStatusUpdate, Page
+from app.schemas import OrderOut, OrderStatus, OrderStatusUpdate, Page
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -26,6 +28,35 @@ def list_orders(
     page_size: PageSizeParam = 20,
 ) -> dict[str, object]:
     stmt = select(Order).order_by(Order.created_at.desc(), Order.id.desc())
+    return paginate(db, stmt, page, page_size)
+
+
+@router.get("/search", response_model=Page[OrderOut])
+def search_orders(
+    db: DbSession,
+    status: OrderStatus | None = None,
+    customer_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 20,
+) -> dict[str, object]:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=422,
+            detail="date_from must be on or before date_to",
+        )
+
+    stmt = select(Order)
+    if status is not None:
+        stmt = stmt.where(Order.status == status)
+    if customer_id is not None:
+        stmt = stmt.where(Order.customer_id == customer_id)
+    if date_from is not None:
+        stmt = stmt.where(Order.created_at >= datetime.combine(date_from, time.min))
+    if date_to is not None:
+        stmt = stmt.where(Order.created_at <= datetime.combine(date_to, time.max))
+    stmt = stmt.order_by(Order.created_at.desc(), Order.id.desc())
     return paginate(db, stmt, page, page_size)
 
 
